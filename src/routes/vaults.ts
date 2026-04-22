@@ -1,6 +1,8 @@
 import { Router } from 'express'
 import { db, updateAnalyticsSummary, initializeDatabase } from '../db/database.js'
-import type { Vault, VaultStatusUpdate } from '../types/vault.js'
+import type { Vault, VaultStatusUpdate, VaultStatus } from '../types/vault.js'
+import { VAULT_STATUSES } from '../types/vault.js'
+import { validateTransition, executeTransition } from '../services/vaultTransitions.js'
 
 export const vaultsRouter = Router()
 
@@ -130,26 +132,44 @@ vaultsRouter.patch('/:id', (req, res) => {
   ensureDbInitialized()
   const { status } = req.body as VaultStatusUpdate
 
-  if (!status || !['active', 'completed', 'failed', 'cancelled'].includes(status)) {
+  if (!status || !VAULT_STATUSES.includes(status)) {
     res.status(400).json({
-      error: 'Invalid status. Must be one of: active, completed, failed, cancelled',
+      error: `Invalid status. Must be one of: ${VAULT_STATUSES.join(', ')}`,
     })
     return
   }
 
   try {
-    const now = new Date().toISOString()
-    const result = db.prepare(`
-      UPDATE vaults SET status = ?, updated_at = ? WHERE id = ?
-    `).run(status, now, req.params.id)
+    const vaultRow = db.prepare('SELECT * FROM vaults WHERE id = ?').get(req.params.id) as Record<string, unknown> | undefined
 
-    if (result.changes === 0) {
+    if (!vaultRow) {
       res.status(404).json({ error: 'Vault not found' })
       return
     }
 
+    const currentStatus = vaultRow.status as VaultStatus
+    const validation = validateTransition(currentStatus, status)
+
+    if (!validation.valid) {
+      executeTransition(req.params.id, currentStatus, status)
+      res.status(409).json({
+        error: validation.reason,
+        currentStatus,
+        requestedStatus: status,
+      })
+      return
+    }
+
+    const now = new Date().toISOString()
+    db.prepare(`
+      UPDATE vaults SET status = ?, updated_at = ? WHERE id = ?
+    `).run(status, now, req.params.id)
+
     // Update analytics summary
     updateAnalyticsSummary()
+
+    // Log successful transition with metrics
+    executeTransition(req.params.id, currentStatus, status)
 
     const row = db.prepare('SELECT * FROM vaults WHERE id = ?').get(req.params.id) as Record<string, unknown>
     res.json(rowToVault(row))

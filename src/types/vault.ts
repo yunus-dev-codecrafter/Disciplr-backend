@@ -1,3 +1,7 @@
+export type VaultStatus = 'active' | 'completed' | 'failed' | 'cancelled'
+
+export const VAULT_STATUSES: VaultStatus[] = ['active', 'completed', 'failed', 'cancelled']
+
 export interface Vault {
     id: string
     creator: string
@@ -6,7 +10,7 @@ export interface Vault {
     endTimestamp: string
     successDestination: string
     failureDestination: string
-    status: 'active' | 'completed' | 'failed' | 'cancelled'
+    status: VaultStatus
     createdAt: string
     updatedAt: string
 }
@@ -33,5 +37,14 @@ export interface TimeRangeFilter {
 }
 
 export interface VaultStatusUpdate {
-    status: 'active' | 'completed' | 'failed' | 'cancelled'
+    status: VaultStatus
+}
+
+export interface TransitionResult {
+    success: boolean
+    from: VaultStatus
+    to: VaultStatus
+    vaultId: string
+    timestamp: string
+    reason?: string
 }
